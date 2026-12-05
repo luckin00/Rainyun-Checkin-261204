@@ -6,7 +6,7 @@ on:
     workflow_dispatch:
     # 定时执行
     schedule:
-      - cron: '11 6 * * *'
+      - cron: '11 3 * * *'
 
 # 工作
 env:
