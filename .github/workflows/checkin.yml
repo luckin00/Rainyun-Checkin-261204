@@ -48,6 +48,9 @@ jobs:
           rainyun_headful: '1'
           rainyun_reward: ${{ vars.RAINYUN_REWARD || '500' }}
           rainyun_debug: ${{ vars.RAINYUN_DEBUG || '' }}
+          # 通知（Node 脚本内置 HTTP 推送，不依赖 sendNotify.js）
+          PUSH_KEY: ${{ secrets.PUSH_KEY }}
+          QYWX_KEY: ${{ secrets.QYWX_KEY }}
 
   # ─────── 账号2：独立 runner（独立 IP，根治风控/串号） ───────
   checkin-account2:
@@ -86,3 +89,6 @@ jobs:
           rainyun_headful: '1'
           rainyun_reward: ${{ vars.RAINYUN_REWARD || '500' }}
           rainyun_debug: ${{ vars.RAINYUN_DEBUG || '' }}
+          # 通知（Node 脚本内置 HTTP 推送，不依赖 sendNotify.js）
+          PUSH_KEY: ${{ secrets.PUSH_KEY }}
+          QYWX_KEY: ${{ secrets.QYWX_KEY }}
