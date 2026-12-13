@@ -1,16 +1,11 @@
-# 雨云每日签到 — GitHub Actions (Node + puppeteer-core + Cap.js)
-# 站点已改用自建 Cap.js 人机验证，旧 TCaptcha 点选/ddddocr 方案已失效。
-name: 雨云自动签到
-
-on:
-  workflow_dispatch:# 雨云每日签到 — GitHub Actions (Node + puppeteer-core + Cap.js v2.1)
+# 雨云每日签到 — GitHub Actions (Node + puppeteer-core + Cap.js v2.1)
 # 双账号各自独立 job = 独立 runner + 独立 IP + 独立浏览器，避免同 IP 连登触发风控/cookie 串号
 name: 雨云自动签到
 
 on:
   workflow_dispatch:
   schedule:
-    - cron: '10 1 * * *'   # UTC 11:00 = 北京时间 19:00
+    - cron: '10 1 * * *'   # UTC 01:10 = 北京时间 09:10
 
 env:
   FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: "true"
@@ -90,55 +85,4 @@ jobs:
           CHROME_BIN: ${{ steps.setup-chrome.outputs.chrome-path }}
           rainyun_headful: '1'
           rainyun_reward: ${{ vars.RAINYUN_REWARD || '500' }}
-          rainyun_debug: ${{ vars.RAINYUN_DEBUG || '' }}
-
-  schedule:
-    - cron: '0 11 * * *'   # UTC 00:00 = 北京时间 08:00
-
-env:
-  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: "true"
-  TZ: Asia/Shanghai
-
-jobs:
-  checkin:
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    steps:
-      - name: 检出代码
-        uses: actions/checkout@v4
-
-      - name: 设置 Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: '20'
-
-      - name: 安装 puppeteer-core
-        run: npm i puppeteer-core --no-audit --no-fund
-
-      - name: 安装 Chrome
-        uses: browser-actions/setup-chrome@v2
-        with:
-          chrome-version: stable
-          install-dependencies: true
-        id: setup-chrome
-
-      - name: 安装 Xvfb（有头浏览器所需虚拟屏）
-        run: sudo apt-get update && sudo apt-get install -y xvfb
-
-      - name: 运行签到（Cap.js 自动验证 · v2.1 有头 Chromium）
-        # v2.1 实测：不覆盖 UA + Xvfb 有头完整 Chromium + 关 stealth，才能过 Cap.js 风控
-        run: xvfb-run -a -s "-screen 0 1366x900x24" node rainyun_signin.js
-        env:
-          # 账号1（必填）
-          RAINYUN_USER: ${{ secrets.RAINYUN_USER }}
-          RAINYUN_PWD: ${{ secrets.RAINYUN_PWD }}
-          # 账号2（可选，留空则跳过）
-          RAINYUN_USER_2: ${{ secrets.RAINYUN_USER_2 }}
-          RAINYUN_PWD_2: ${{ secrets.RAINYUN_PWD_2 }}
-          # 完整 Chrome 路径（findChrome 优先读 CHROME_BIN）
-          CHROME_BIN: ${{ steps.setup-chrome.outputs.chrome-path }}
-          rainyun_headful: '1'
-          # 奖励：500 积分（默认）；改成 ticket 则选抽奖券
-          rainyun_reward: ${{ vars.RAINYUN_REWARD || '500' }}
-          # 调试：仓库变量 RAINYUN_DEBUG=1 可开详细日志
           rainyun_debug: ${{ vars.RAINYUN_DEBUG || '' }}
