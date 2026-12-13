@@ -529,6 +529,16 @@ async function closeBrowser() {
  */
 async function browserLogin(acc) {
   const page = BROWSE.page;
+  // 账号切换防护：清掉上一个账号残留的 cookie/localStorage，避免串号导致账号2登录失败。
+  // 先访问域名拿到正确 origin 才能清该域的 cookie。
+  try {
+    await page.goto(ORIGIN + '/', { waitUntil: 'domcontentloaded', timeout: 120000 });
+    const client = await page.createCDPSession();
+    await client.send('Network.clearBrowserCookies');
+    await client.send('Network.clearBrowserCache');
+    await page.evaluate(function () { try { localStorage.clear(); sessionStorage.clear(); } catch (e) { } });
+    dbg('已清除上一账号的 cookie/localStorage（防串号）');
+  } catch (e) { dbg('清 cookie 失败（忽略）：' + e.message); }
   for (let i = 1; i <= 3; i++) {
     try {
       await page.goto(ORIGIN + '/', { waitUntil: 'domcontentloaded', timeout: 120000 });
