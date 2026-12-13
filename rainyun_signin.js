@@ -97,8 +97,72 @@ function parseAccounts() {
     return true;
   });
 }
-const PUSH = !!(env('rainyun_push', '') || env('RAINYUN_PUSH', ''));
+// 通知：只要有任一推送渠道的 key 就开启；也兼容青龙的 rainyun_push 开关
+const PUSH = !!(env('rainyun_push', '') || env('RAINYUN_PUSH', '')
+  || env('PUSH_KEY', '') || env('QYWX_KEY', '') || env('TG_BOT_TOKEN', ''));
 const REWARD = String(env('rainyun_reward', '500')).toLowerCase() === 'ticket' ? 'ticket' : '500';
+
+// 内置 HTTP 推送（不依赖 sendNotify.js —— GitHub Actions 上没那个文件）
+function httpPost(url, bodyJson, contentType) {
+  return new Promise((resolve) => {
+    try {
+      const u = new URL(url);
+      const req = https.request({
+        hostname: u.hostname, port: u.port || 443, path: u.pathname + u.search,
+        method: 'POST',
+        headers: { 'Content-Type': contentType || 'application/json', 'Content-Length': Buffer.byteLength(bodyJson) },
+        timeout: 15000,
+      }, (res) => {
+        let buf = '';
+        res.on('data', (d) => { buf += d; });
+        res.on('end', () => resolve({ status: res.statusCode, body: buf.slice(0, 300) }));
+      });
+      req.on('error', (e) => resolve({ error: e.message }));
+      req.on('timeout', () => { req.destroy(); resolve({ error: 'timeout' }); });
+      req.write(bodyJson);
+      req.end();
+    } catch (e) { resolve({ error: e.message }); }
+  });
+}
+
+async function doNotify(title, content) {
+  const jobs = [];
+  // 方糖 / Server酱（PUSH_KEY）
+  const sk = env('PUSH_KEY', '');
+  if (sk) {
+    const num = /^sctp(\d+)t/.exec(sk);
+    const url = num ? 'https://' + num[1] + '.push.ft07.com/send/' + sk + '.send'
+      : 'https://sctapi.ftqq.com/' + sk + '.send';
+    jobs.push(httpPost(url, JSON.stringify({ text: title, desp: content.replace(/\n/g, '\n\n') }))
+      .then((r) => ('方糖 ' + (r.error ? '失败:' + r.error : 'status=' + r.status))));
+  }
+  // 企业微信机器人（QYWX_KEY）—— markdown，按 UTF-8 字节截断到 4096
+  const qy = env('QYWX_KEY', '');
+  if (qy) {
+    let md = '**' + title + '**\n\n' + content;
+    const clip = (s, n) => { const b = Buffer.from(s, 'utf8'); return b.length <= n ? s : b.slice(0, n).toString('utf8'); };
+    if (Buffer.byteLength(md, 'utf8') > 4096) {
+      const notice = '\n\n> …日志过长，已省略中间部分…\n\n';
+      const budget = 4096 - Buffer.byteLength('**' + title + '**\n\n', 'utf8') - Buffer.byteLength(notice, 'utf8');
+      md = '**' + title + '**\n\n' + clip(content.slice(0, Math.ceil(content.length / 3)), Math.floor(budget / 3))
+        + notice + clip(content.slice(-Math.ceil(content.length / 3)), budget - Math.floor(budget / 3));
+    }
+    const origin = env('QYWX_ORIGIN', 'https://qyapi.weixin.qq.com');
+    jobs.push(httpPost(origin + '/cgi-bin/webhook/send?key=' + qy,
+      JSON.stringify({ msgtype: 'markdown', markdown: { content: md } }))
+      .then((r) => ('企微 ' + (r.error ? '失败:' + r.error : r.body.slice(0, 80)))));
+  }
+  // 青龙 sendNotify.js（若有则兼容）
+  if (!jobs.length) {
+    try {
+      const notify = require(resolveFile(['sendNotify.js']));
+      await notify.sendNotify(title, content);
+      return 'sendNotify.js';
+    } catch (e) { return '无可用推送渠道：' + e.message; }
+  }
+  const res = await Promise.all(jobs);
+  return res.join(' | ');
+}
 
 // ───────────────────────── 浏览器 ─────────────────────────
 function findChrome() {
@@ -563,6 +627,9 @@ async function browserLogin(acc) {
         ok('登录成功 ' + mask(acc.user));
         return true;
       }
+      // 失败原因直接可见（不用开 debug），便于 Actions 日志定位账号2
+      warn('登录失败 ' + mask(acc.user) + ' 第' + i + '次: code=' + r.code
+        + ' status=' + r.status + ' me=' + r.me + ' msg=' + String(r.message || '').slice(0, 60));
       if (Number(r.code) === 10004) warn('登录触发人机验证（IP 风控），稍后重试');
       await sleep(8000 + i * 4000);
     } catch (e) { dbg('登录异常：' + e.message); await sleep(5000); }
@@ -812,6 +879,11 @@ async function main() {
   log(C.b + '   🌈  雨云 · 每日签到（Cap.js 版） v2.1' + C.x);
   log(C.b + '════════════════════════════════════════' + C.x);
   const accounts = parseAccounts();
+  // 变量诊断：直接显示各 Secret 是否填了（不打印明文密码），便于排查账号2"未配置/登录失败"
+  info('变量诊断: RAINYUN_USER=' + (env('RAINYUN_USER') ? '已填' : '空')
+    + ' RAINYUN_PWD=' + (env('RAINYUN_PWD') ? '已填' : '空')
+    + ' RAINYUN_USER_2=' + (env('RAINYUN_USER_2') ? '已填' : '空')
+    + ' RAINYUN_PWD_2=' + (env('RAINYUN_PWD_2') ? '已填' : '空'));
   if (!accounts.length) { err('未配置账号：GitHub Actions 请设 RAINYUN_USER/RAINYUN_PWD Secrets；青龙请设 rainyun_account=账号#密码'); process.exit(1); }
   info('账号 ' + accounts.length + ' 个 · 推送 ' + (PUSH ? '开' : '关') + ' · 奖励 ' + (REWARD === 'ticket' ? '抽奖券' : '500积分'));
 
@@ -847,9 +919,8 @@ async function main() {
     });
     const content = lines.join('\n') + '\n\n📊 成功 ' + okN + ' · 已签 ' + doneN + ' · 失败 ' + failN;
     try {
-      const notify = require(resolveFile(['sendNotify.js']));
-      await notify.sendNotify(title, content);
-      log('📮 推送完成');
+      const r = await doNotify(title, content);
+      log('📮 推送结果：' + r);
     } catch (e) { warn('推送失败：' + (e && e.message)); }
   }
   process.exit(failN > 0 && okN === 0 && doneN === 0 ? 1 : 0);
