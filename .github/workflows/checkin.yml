@@ -1,118 +1,88 @@
-# 文件: .github/workflows/ci.yml
-name: Checkin
+# 雨云每日签到 — GitHub Actions (Node + puppeteer-core + Cap.js v2.1)
+# 双账号各自独立 job = 独立 runner + 独立 IP + 独立浏览器，避免同 IP 连登触发风控/cookie 串号
+name: 雨云自动签到
 
-# 触发条件
 on:
-    workflow_dispatch:
-    # 定时执行
-    schedule:
-      - cron: '11 3 * * *'
+  workflow_dispatch:
+  schedule:
+    - cron: '10 0 * * *'   # UTC 11:00 = 北京时间 19:00
 
-# 工作
 env:
   FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: "true"
+  TZ: Asia/Shanghai
 
 jobs:
+  # ─────── 账号1：独立 runner ───────
   checkin-account1:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
-    - name: 检出代码
-      uses: actions/checkout@v4
+      - name: 检出代码
+        uses: actions/checkout@v4
 
-    - name: 设置 Python
-      uses: actions/setup-python@v5
-      with:
-        python-version: '3.10'
+      - name: 设置 Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
 
-    - name: 安装依赖
-      run: pip install -r requirements.txt
+      - name: 安装 puppeteer-core
+        run: npm i puppeteer-core --no-audit --no-fund
 
-    - name: 安装 Chrome + chromedriver + Xvfb (真实渲染)
-      uses: browser-actions/setup-chrome@v1
-      with:
-        chrome-version: stable
-      # 该 action 自动装 chrome、匹配版本 chromedriver、以及所需系统依赖，
-      # 并导出 CHROME_BIN / CHROMEDRIVER_PATH 到 GITHUB_ENV。再补装 Xvfb。
-      # 注意：setup-chrome 内部跑在 ubuntu 上，额外装 xvfb。
+      - name: 安装 Chrome
+        uses: browser-actions/setup-chrome@v2
+        with:
+          chrome-version: stable
+          install-dependencies: true
+        id: setup-chrome
 
-    - name: 安装 Xvfb + 对齐 chromedriver 路径
-      run: |
-        sudo apt-get update
-        sudo apt-get install -y xvfb libasound2t64 || sudo apt-get install -y xvfb || true
-        # browser-actions/setup-chrome 导出 CHROME_BIN / CHROME_DRIVER；
-        # rainyun.py 读 CHROMEDRIVER_PATH，这里补一次映射（若该变量已存在则跳过）。
-        if [ -n "$CHROME_DRIVER" ]; then
-          echo "CHROME_DRIVER=$CHROME_DRIVER"
-          echo "CHROMEDRIVER_PATH=$CHROME_DRIVER" >> "$GITHUB_ENV"
-        fi
-        echo "CHROME_BIN=${CHROME_BIN:-$(which google-chrome)}" >> "$GITHUB_ENV"
+      - name: 安装 Xvfb
+        run: sudo apt-get update && sudo apt-get install -y xvfb
 
-    - name: 运行 (账号1) — Xvfb 真实渲染
-      run: xvfb-run -a -s "-screen 0 1920x1080x24" python -u rainyun.py
-      env:
-        RAINYUN_USER: ${{ secrets.RAINYUN_USER }}
-        RAINYUN_PWD: ${{ secrets.RAINYUN_PWD }}
-        TG_BOT_TOKEN: ${{ secrets.TG_BOT_TOKEN }}
-        TG_USER_ID: ${{ secrets.TG_USER_ID }}
-        PUSH_KEY: ${{ secrets.PUSH_KEY }}
-        QYWX_KEY: ${{ secrets.QYWX_KEY }}
-        CAPTCHA_RETRY_LIMIT: "5"
+      - name: 运行签到（账号1 · v2.1 有头 Chromium）
+        run: xvfb-run -a -s "-screen 0 1366x900x24" node rainyun_signin.js
+        env:
+          # 只传账号1：脚本 parseAccounts 优先读 RAINYUN_USER，本 job 不看 _2
+          RAINYUN_USER: ${{ secrets.RAINYUN_USER }}
+          RAINYUN_PWD: ${{ secrets.RAINYUN_PWD }}
+          CHROME_BIN: ${{ steps.setup-chrome.outputs.chrome-path }}
+          rainyun_headful: '1'
+          rainyun_reward: ${{ vars.RAINYUN_REWARD || '500' }}
+          rainyun_debug: ${{ vars.RAINYUN_DEBUG || '' }}
 
-    - name: 上传验证码调试图 (账号1)
-      if: always()
-      uses: actions/upload-artifact@v4
-      with:
-        name: captcha-debug-account1
-        path: captcha_debug/
-        if-no-files-found: ignore
-        retention-days: 3
-
+  # ─────── 账号2：独立 runner（独立 IP，根治风控/串号） ───────
   checkin-account2:
     runs-on: ubuntu-latest
-    needs: checkin-account1
+    timeout-minutes: 30
+    needs: checkin-account1   # 串行，进一步降低风控
     steps:
-    - name: 检出代码
-      uses: actions/checkout@v4
+      - name: 检出代码
+        uses: actions/checkout@v4
 
-    - name: 设置 Python
-      uses: actions/setup-python@v5
-      with:
-        python-version: '3.10'
+      - name: 设置 Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
 
-    - name: 安装依赖
-      run: pip install -r requirements.txt
+      - name: 安装 puppeteer-core
+        run: npm i puppeteer-core --no-audit --no-fund
 
-    - name: 安装 Chrome + chromedriver + Xvfb (真实渲染)
-      uses: browser-actions/setup-chrome@v1
-      with:
-        chrome-version: stable
+      - name: 安装 Chrome
+        uses: browser-actions/setup-chrome@v2
+        with:
+          chrome-version: stable
+          install-dependencies: true
+        id: setup-chrome
 
-    - name: 安装 Xvfb + 对齐 chromedriver 路径
-      run: |
-        sudo apt-get update
-        sudo apt-get install -y xvfb libasound2t64 || sudo apt-get install -y xvfb || true
-        if [ -n "$CHROME_DRIVER" ]; then
-          echo "CHROME_DRIVER=$CHROME_DRIVER"
-          echo "CHROMEDRIVER_PATH=$CHROME_DRIVER" >> "$GITHUB_ENV"
-        fi
-        echo "CHROME_BIN=${CHROME_BIN:-$(which google-chrome)}" >> "$GITHUB_ENV"
+      - name: 安装 Xvfb
+        run: sudo apt-get update && sudo apt-get install -y xvfb
 
-    - name: 运行 (账号2) — Xvfb 真实渲染
-      run: xvfb-run -a -s "-screen 0 1920x1080x24" python -u rainyun.py
-      env:
-        RAINYUN_USER: ${{ secrets.RAINYUN_USER_2 }}
-        RAINYUN_PWD: ${{ secrets.RAINYUN_PWD_2 }}
-        TG_BOT_TOKEN: ${{ secrets.TG_BOT_TOKEN }}
-        TG_USER_ID: ${{ secrets.TG_USER_ID }}
-        PUSH_KEY: ${{ secrets.PUSH_KEY }}
-        QYWX_KEY: ${{ secrets.QYWX_KEY }}
-        CAPTCHA_RETRY_LIMIT: "5"
-
-    - name: 上传验证码调试图 (账号2)
-      if: always()
-      uses: actions/upload-artifact@v4
-      with:
-        name: captcha-debug-account2
-        path: captcha_debug/
-        if-no-files-found: ignore
-        retention-days: 3
+      - name: 运行签到（账号2 · 独立 runner）
+        # 关键：这里只设 _2，不设 RAINYUN_USER —— 脚本 parseAccounts 从 RAINYUN_USER_2 读到账号2
+        run: xvfb-run -a -s "-screen 0 1366x900x24" node rainyun_signin.js
+        env:
+          RAINYUN_USER_2: ${{ secrets.RAINYUN_USER_2 }}
+          RAINYUN_PWD_2: ${{ secrets.RAINYUN_PWD_2 }}
+          CHROME_BIN: ${{ steps.setup-chrome.outputs.chrome-path }}
+          rainyun_headful: '1'
+          rainyun_reward: ${{ vars.RAINYUN_REWARD || '500' }}
+          rainyun_debug: ${{ vars.RAINYUN_DEBUG || '' }}
